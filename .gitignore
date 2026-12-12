@@ -1,0 +1,39 @@
+# Sensitive documents and generated data
+data/
+*.pdf
+*.png
+*.jpg
+*.jpeg
+*.tif
+*.tiff
+*.bmp
+*.db
+*.sqlite
+*.sqlite3
+*.jsonl
+
+# Local models, indexes, and environments
+models/
+.venv/
+.venv2/
+venv/
+__pycache__/
+.pytest_cache/
+chroma*/
+
+# Secrets and local machine files
+.env
+.env.*
+!.env.example
+.DS_Store
+*.pem
+*.key
+*.p12
+*.pfx
+
+# Generated artifacts
+*.log
+*.joblib
+rendered_pages/
+parsed_assets/
+augraphy_cache/

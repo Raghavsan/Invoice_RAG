@@ -1,0 +1,14 @@
+# Free/local invoice RAG runtime.
+# Install only into a local virtualenv.
+pymupdf
+surya-ocr
+paddleocr
+opencv-python
+pillow
+sentence-transformers
+chromadb
+fastapi
+uvicorn
+requests
+numpy
+rapidfuzz

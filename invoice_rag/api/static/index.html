@@ -1,0 +1,1127 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Invoice Extraction &amp; Verification Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <!-- PDF.js from CDN -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs" type="module"></script>
+
+  <style>
+    /* ─── Design tokens ─────────────────────────────────────────────── */
+    :root {
+      --bg:          #0d0f14;
+      --surface:     #13161e;
+      --surface2:    #1a1e2a;
+      --surface3:    #212639;
+      --border:      #2a2f44;
+      --border2:     #363d57;
+      --accent:      #6c8fff;
+      --accent2:     #8fa8ff;
+      --accent-glow: rgba(108,143,255,.18);
+      --gold:        #f0b429;
+      --green:       #3ecf8e;
+      --red:         #f87171;
+      --amber:       #fb923c;
+      --text:        #e8eaf0;
+      --text2:       #9ca3c4;
+      --text3:       #636a8a;
+      --highlight:   rgba(108,143,255,.35);
+      --radius:      10px;
+      --radius-sm:   6px;
+      --transition:  0.18s cubic-bezier(.4,0,.2,1);
+    }
+
+    /* ─── Reset & base ──────────────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; overflow: hidden; }
+    body {
+      font-family: 'Inter', system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+    button { cursor: pointer; font-family: inherit; border: none; outline: none; }
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 99px; }
+
+    /* ─── Layout ────────────────────────────────────────────────────── */
+    #app {
+      display: grid;
+      grid-template-rows: 52px 1fr;
+      grid-template-columns: 480px 1fr;
+      height: 100dvh;
+    }
+
+    /* ─── Top bar ───────────────────────────────────────────────────── */
+    #topbar {
+      grid-column: 1 / -1;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 0 20px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      z-index: 20;
+    }
+    #topbar .logo {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -.3px;
+      color: var(--text);
+      flex-shrink: 0;
+    }
+    #topbar .logo svg { color: var(--accent); }
+    #topbar .divider { width: 1px; height: 24px; background: var(--border); flex-shrink: 0; }
+    
+    .topbar-title {
+      flex: 1;
+      font-size: 15px;
+      font-weight: 600;
+      color: var(--text2);
+    }
+
+    .topbar-stat {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 12px;
+      color: var(--text2);
+      flex-shrink: 0;
+    }
+    .topbar-stat strong { color: var(--text); font-weight: 600; }
+
+    /* ─── Left panel: invoice list ──────────────────────────────────── */
+    #left-panel {
+      display: flex;
+      flex-direction: column;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      overflow: hidden;
+      position: relative;
+    }
+
+    #panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #panel-header h2 {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text2);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+    #invoice-count {
+      font-size: 11px;
+      background: var(--surface3);
+      color: var(--text2);
+      padding: 2px 8px;
+      border-radius: 99px;
+    }
+
+    #invoice-filter {
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #filter-input {
+      width: 100%;
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 7px 12px;
+      color: var(--text);
+      font-size: 13px;
+      transition: border-color var(--transition);
+    }
+    #filter-input:focus { outline: none; border-color: var(--accent); }
+    #filter-input::placeholder { color: var(--text3); }
+
+    #invoice-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 6px;
+    }
+
+    .invoice-card {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding: 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background var(--transition), border-color var(--transition);
+      margin-bottom: 4px;
+    }
+    .invoice-card:hover { background: var(--surface2); }
+    .invoice-card.active {
+      background: var(--surface3);
+      border-color: var(--accent);
+    }
+    .invoice-card.active .inv-number { color: var(--accent2); }
+
+    .inv-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .inv-number { font-size: 13px; font-weight: 600; color: var(--text); font-family: 'JetBrains Mono', monospace; }
+    .inv-total { font-size: 12px; font-weight: 600; color: var(--green); }
+    .inv-vendor { font-size: 12px; color: var(--text2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .inv-date { font-size: 11px; color: var(--text3); flex-shrink: 0; }
+    .inv-conf {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .conf-bar {
+      width: 40px;
+      height: 3px;
+      background: var(--border);
+      border-radius: 99px;
+      overflow: hidden;
+    }
+    .conf-fill {
+      height: 100%;
+      border-radius: 99px;
+      background: var(--green);
+    }
+    .conf-fill.med { background: var(--amber); }
+    .conf-fill.low { background: var(--red); }
+    .conf-label { font-size: 10px; color: var(--text3); }
+
+    /* ─── PDF viewer (overlay inside left panel) ──────────────────── */
+    #pdf-viewer-container {
+      position: absolute;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 480px;
+      background: var(--surface);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      transform: translateX(-100%);
+      transition: transform .3s cubic-bezier(.4,0,.2,1);
+      z-index: 10;
+    }
+    #pdf-viewer-container.open { transform: translateX(0); }
+    #pdf-viewer-container.fullscreen {
+      position: fixed;
+      top: 0;
+      bottom: 0;
+      left: 0;
+      width: 100vw;
+      height: 100dvh;
+      z-index: 1000;
+      transform: none;
+    }
+
+    #pdf-viewer-header {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+      min-width: 0;
+    }
+    #btn-back {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 28px;
+      height: 28px;
+      background: var(--surface2);
+      border-radius: var(--radius-sm);
+      color: var(--text2);
+      transition: background var(--transition), color var(--transition);
+      flex-shrink: 0;
+    }
+    #btn-back:hover { background: var(--surface3); color: var(--text); }
+
+    #pdf-doc-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+      min-width: 0;
+    }
+
+    .pdf-controls {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .pdf-btn {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      background: var(--surface2);
+      border-radius: var(--radius-sm);
+      color: var(--text2);
+      font-size: 11px;
+      transition: all var(--transition);
+    }
+    .pdf-btn:hover { background: var(--surface3); color: var(--text); }
+    #pdf-page-indicator { font-size: 11px; color: var(--text3); font-family: 'JetBrains Mono', monospace; }
+
+    #pdf-canvas-wrapper {
+      flex: 1;
+      overflow: auto;
+      position: relative;
+      background: #222;
+      cursor: zoom-in;
+    }
+    #pdf-canvas { display: block; margin: 0 auto; max-width: 100%; }
+    #highlight-overlay {
+      position: absolute;
+      top: 0;
+      left: 0;
+      pointer-events: none;
+    }
+
+    /* ─── Right panel: Dashboard details ───────────────────────────── */
+    #right-panel {
+      display: flex;
+      flex-direction: column;
+      background: var(--bg);
+      overflow: hidden;
+    }
+
+    #results-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 20px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    #results-header h2 {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text2);
+      text-transform: uppercase;
+      letter-spacing: .08em;
+    }
+    #results-meta { font-size: 12px; color: var(--text3); }
+
+    #results-area {
+      flex: 1;
+      overflow-y: auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    /* Placeholders */
+    .empty-state {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 12px;
+      color: var(--text3);
+      text-align: center;
+      padding: 40px;
+    }
+    .empty-state svg { opacity: .3; }
+    .empty-state h3 { font-size: 15px; font-weight: 600; color: var(--text2); }
+    .empty-state p { font-size: 13px; line-height: 1.6; max-width: 320px; }
+
+    /* Dashboard Grid */
+    .dashboard-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 16px;
+    }
+    .dashboard-card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      transition: border-color var(--transition), box-shadow var(--transition);
+    }
+    .dashboard-card:hover {
+      border-color: var(--border2);
+      box-shadow: 0 4px 20px rgba(0,0,0,.2);
+    }
+    .dashboard-card h3 {
+      font-size: 12px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      color: var(--accent2);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+      margin-bottom: 4px;
+    }
+
+    /* Fields */
+    .field-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+      padding: 6px 0;
+      border-bottom: 1px dashed var(--border);
+    }
+    .field-row:last-child { border-bottom: none; }
+    .field-label {
+      font-size: 12px;
+      color: var(--text2);
+      font-weight: 500;
+    }
+    .field-value-wrapper {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      max-width: 75%;
+      justify-content: flex-end;
+    }
+    .field-value {
+      font-size: 13px;
+      color: var(--text);
+      text-align: right;
+      word-break: break-word;
+    }
+    .field-value.code {
+      font-family: 'JetBrains Mono', monospace;
+      font-size: 12px;
+    }
+    
+    .btn-highlight {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 22px;
+      height: 22px;
+      background: rgba(108, 143, 255, 0.08);
+      color: var(--accent);
+      border: 1px solid rgba(108, 143, 255, 0.2);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      transition: all var(--transition);
+      flex-shrink: 0;
+    }
+    .btn-highlight:hover {
+      background: var(--accent);
+      color: #fff;
+      border-color: var(--accent);
+    }
+
+    /* Table Styles */
+    .line-items-section {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .line-items-title {
+      font-size: 13px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      color: var(--text2);
+      padding-left: 4px;
+    }
+    .line-items-wrapper {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      overflow-x: auto;
+    }
+    .line-items-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 12px;
+    }
+    .line-items-table th {
+      padding: 10px 14px;
+      text-align: left;
+      color: var(--text3);
+      font-weight: 600;
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .06em;
+      background: var(--surface2);
+      border-bottom: 1px solid var(--border);
+    }
+    .line-items-table td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      color: var(--text);
+      vertical-align: top;
+    }
+    .line-items-table tr:last-child td { border-bottom: none; }
+    .line-items-table tr.clickable:hover td {
+      background: var(--surface2);
+    }
+    .line-items-table tr.clickable {
+      cursor: pointer;
+    }
+    .line-items-table .num { font-family: 'JetBrains Mono', monospace; text-align: right; }
+    .line-items-table th.num { text-align: right; }
+
+    /* Loading Spinner */
+    .spinner {
+      width: 20px;
+      height: 20px;
+      border: 2px solid var(--border);
+      border-top-color: var(--accent);
+      border-radius: 50%;
+      animation: spin .7s linear infinite;
+      flex-shrink: 0;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    .loading-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 20px;
+      color: var(--text2);
+      font-size: 13px;
+    }
+
+    /* Toasts */
+    #toast-container {
+      position: fixed;
+      bottom: 20px;
+      right: 20px;
+      z-index: 1100;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .toast {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: var(--surface2);
+      border: 1px solid var(--border2);
+      border-radius: var(--radius);
+      font-size: 13px;
+      color: var(--text);
+      box-shadow: 0 8px 30px rgba(0,0,0,.4);
+      animation: slideIn .2s ease;
+      min-width: 200px;
+    }
+    .toast.error { border-color: rgba(248,113,113,.4); }
+    @keyframes slideIn { from { transform: translateY(10px); opacity:0; } to { transform: translateY(0); opacity:1; } }
+  </style>
+</head>
+<body>
+<div id="app">
+
+  <!-- ── Top bar ── -->
+  <header id="topbar">
+    <div class="logo">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+        <polyline points="14 2 14 8 20 8"/>
+        <line x1="16" y1="13" x2="8" y2="13"/>
+        <line x1="16" y1="17" x2="8" y2="17"/>
+        <polyline points="10 9 9 9 8 9"/>
+      </svg>
+      Invoice Dashboard
+    </div>
+    <div class="divider"></div>
+    <div class="topbar-title">Structured Extraction &amp; Verification</div>
+    <div class="divider"></div>
+    <div class="topbar-stat">
+      <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+      <strong id="stat-docs">—</strong> invoices
+    </div>
+  </header>
+
+  <!-- ── Left panel ── -->
+  <aside id="left-panel">
+    <div id="panel-header">
+      <h2>Invoices</h2>
+      <span id="invoice-count">Loading…</span>
+    </div>
+    <div id="invoice-filter">
+      <input id="filter-input" type="text" placeholder="Filter by vendor, invoice #..." autocomplete="off" />
+    </div>
+    <div id="invoice-list">
+      <div class="loading-row"><div class="spinner"></div>Loading invoices…</div>
+    </div>
+
+    <!-- ── PDF viewer (slides over left-panel) ── -->
+    <div id="pdf-viewer-container">
+      <div id="pdf-viewer-header">
+        <button id="btn-back" title="Back to list">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
+        </button>
+        <span id="pdf-doc-title">—</span>
+        <div class="pdf-controls">
+          <button class="pdf-btn" id="btn-prev-page" title="Previous page">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <span id="pdf-page-indicator">— / —</span>
+          <button class="pdf-btn" id="btn-next-page" title="Next page">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+          <button class="pdf-btn" id="btn-fullscreen" title="Toggle Fullscreen">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div id="pdf-canvas-wrapper" title="Click to toggle Fullscreen">
+        <canvas id="pdf-canvas"></canvas>
+        <canvas id="highlight-overlay"></canvas>
+      </div>
+    </div>
+  </aside>
+
+  <!-- ── Right panel: Dashboard ── -->
+  <main id="right-panel">
+    <div id="results-header">
+      <h2 id="right-panel-title">Extracted Metadata</h2>
+      <span id="results-meta"></span>
+    </div>
+    <div id="results-area">
+      <div class="empty-state">
+        <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/>
+        </svg>
+        <h3>No invoice selected</h3>
+        <p>Choose an invoice from the left panel to review and verify its structured data.</p>
+      </div>
+    </div>
+  </main>
+</div>
+
+<!-- Toast container -->
+<div id="toast-container"></div>
+
+<script type="module">
+// ─── PDF.js setup ─────────────────────────────────────────────────────────────
+import * as pdfjsLib from 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.min.mjs';
+pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/4.0.379/pdf.worker.min.mjs';
+
+// ─── State ────────────────────────────────────────────────────────────────────
+const API = '';
+const state = {
+  invoices: [],
+  filteredInvoices: [],
+  activeDocId: null,
+  activeDocChunks: [],
+  activeLineItems: [],
+  activeFieldsLookup: {},
+  pdfDoc: null,
+  sourceImage: null,
+  pdfPage: 1,
+  pdfDocId: null,
+  activeBbox: null,
+  activePageImageWidth: null,
+  activePageImageHeight: null,
+  activeTargetPage: null,
+};
+
+// ─── DOM refs ─────────────────────────────────────────────────────────────────
+const $invoiceList   = document.getElementById('invoice-list');
+const $invoiceCount  = document.getElementById('invoice-count');
+const $filterInput   = document.getElementById('filter-input');
+const $resultsArea   = document.getElementById('results-area');
+const $resultsMeta   = document.getElementById('results-meta');
+const $rightTitle    = document.getElementById('right-panel-title');
+const $statDocs      = document.getElementById('stat-docs');
+const $pdfContainer  = document.getElementById('pdf-viewer-container');
+const $pdfDocTitle   = document.getElementById('pdf-doc-title');
+const $pdfCanvas     = document.getElementById('pdf-canvas');
+const $hlOverlay     = document.getElementById('highlight-overlay');
+const $pdfPageInd    = document.getElementById('pdf-page-indicator');
+const $btnBack       = document.getElementById('btn-back');
+const $btnPrev       = document.getElementById('btn-prev-page');
+const $btnNext       = document.getElementById('btn-next-page');
+const $btnFullscreen = document.getElementById('btn-fullscreen');
+const $canvasWrapper = document.getElementById('pdf-canvas-wrapper');
+
+// ─── Utilities ────────────────────────────────────────────────────────────────
+function toast(msg, isError = false) {
+  const el = document.createElement('div');
+  el.className = 'toast' + (isError ? ' error' : '');
+  el.innerHTML = `<span>${isError ? '⚠ ' : ''}${msg}</span>`;
+  document.getElementById('toast-container').appendChild(el);
+  setTimeout(() => el.remove(), 3500);
+}
+
+async function apiFetch(path, opts = {}) {
+  const r = await fetch(API + path, opts);
+  if (!r.ok) {
+    const txt = await r.text().catch(() => r.statusText);
+    throw new Error(txt || r.statusText);
+  }
+  return r.json();
+}
+
+function formatTotal(total, currency) {
+  if (total == null) return '';
+  return `${currency || ''} ${Number(total).toLocaleString('en-SG', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`.trim();
+}
+
+function confClass(v) {
+  if (v >= 0.7) return '';
+  if (v >= 0.5) return 'med';
+  return 'low';
+}
+
+// ─── Load list ────────────────────────────────────────────────────────────────
+async function loadInvoices() {
+  try {
+    const data = await apiFetch('/documents?limit=500');
+    state.invoices = data.invoices || [];
+    $statDocs.textContent = state.invoices.length;
+    applyFilter();
+  } catch (e) {
+    $invoiceList.innerHTML = `<div class="loading-row" style="color:var(--red)">Failed to load: ${e.message}</div>`;
+    toast('Could not load invoice list', true);
+  }
+}
+
+function applyFilter() {
+  const q = $filterInput.value.toLowerCase().trim();
+  state.filteredInvoices = q
+    ? state.invoices.filter(inv =>
+        (inv.invoice_number || '').toLowerCase().includes(q) ||
+        (inv.vendor_name || '').toLowerCase().includes(q) ||
+        (inv.customer_name || '').toLowerCase().includes(q) ||
+        (inv.invoice_date || '').toLowerCase().includes(q)
+      )
+    : state.invoices;
+  renderInvoiceList();
+}
+
+function renderInvoiceList() {
+  $invoiceCount.textContent = `${state.filteredInvoices.length} of ${state.invoices.length}`;
+  if (!state.filteredInvoices.length) {
+    $invoiceList.innerHTML = `<div class="empty-state" style="padding:30px 16px">No invoices match filter</div>`;
+    return;
+  }
+  $invoiceList.innerHTML = state.filteredInvoices.map(inv => {
+    const conf = inv.parse_confidence || 0;
+    const pct = Math.round(conf * 100);
+    const cls = confClass(conf);
+    const active = inv.document_id === state.activeDocId ? ' active' : '';
+    return `
+      <div class="invoice-card${active}" data-id="${inv.document_id}">
+        <div class="inv-row">
+          <span class="inv-number">${inv.invoice_number || '—'}</span>
+          <span class="inv-total">${formatTotal(inv.total, inv.currency_normalized)}</span>
+        </div>
+        <div class="inv-row">
+          <span class="inv-vendor" title="${inv.vendor_name || ''}">${inv.vendor_name || 'Unknown vendor'}</span>
+          <span class="inv-date">${inv.invoice_date || ''}</span>
+        </div>
+        <div class="inv-conf">
+          <div class="conf-bar"><div class="conf-fill ${cls}" style="width:${pct}%"></div></div>
+          <span class="conf-label">${pct}%</span>
+        </div>
+      </div>`;
+  }).join('');
+
+  $invoiceList.querySelectorAll('.invoice-card').forEach(card => {
+    card.addEventListener('click', () => selectInvoice(card.dataset.id));
+  });
+}
+
+// ─── Document Selection & Load Details ───────────────────────────────────────
+async function selectInvoice(docId) {
+  state.activeDocId = docId;
+  renderInvoiceList();
+  openPdfViewer(docId);
+  await loadInvoiceDetails(docId);
+}
+
+async function loadInvoiceDetails(docId) {
+  $resultsArea.innerHTML = '<div class="loading-row"><div class="spinner"></div>Loading invoice details…</div>';
+  $resultsMeta.innerHTML = '';
+  
+  try {
+    const data = await apiFetch(`/documents/${docId}`);
+    state.activeDocChunks = data.chunks || [];
+    state.activeLineItems = data.line_items || [];
+    
+    // Create lookup table for 22 required fields
+    const lookup = {};
+    if (data.extracted_fields) {
+      for (const ef of data.extracted_fields) {
+        lookup[ef.field_name] = ef;
+      }
+    }
+    state.activeFieldsLookup = lookup;
+
+    renderDashboard(data.invoice);
+  } catch (e) {
+    $resultsArea.innerHTML = `<div class="loading-row" style="color:var(--red)">Failed to load details: ${e.message}</div>`;
+    toast('Error loading details', true);
+  }
+}
+
+// ─── Dashboard Render ────────────────────────────────────────────────────────
+function renderDashboard(invoice) {
+  $rightTitle.textContent = `Invoice Review: ${invoice.invoice_number || invoice.document_id}`;
+  if (invoice.duplicate_of) {
+    $resultsMeta.innerHTML = `<span style="background:rgba(248,113,113,.12);color:var(--red);font-size:11px;font-weight:600;padding:3px 10px;border-radius:99px;text-transform:uppercase;letter-spacing:.06em;">⚠️ Duplicate of ${invoice.duplicate_of}</span>`;
+  } else {
+    $resultsMeta.innerHTML = `<span style="background:rgba(62,207,142,.12);color:var(--green);font-size:11px;font-weight:600;padding:3px 10px;border-radius:99px;text-transform:uppercase;letter-spacing:.06em;">Parsed successfully</span>`;
+  }
+
+  const fieldHtml = (fieldName, label, isCode = false) => {
+    const field = state.activeFieldsLookup[fieldName];
+    const val = field ? field.field_value : '';
+    const displayVal = val || '—';
+    const hasCoords = field && field.bbox_image_px;
+    
+    return `
+      <div class="field-row">
+        <span class="field-label">${label}</span>
+        <div class="field-value-wrapper">
+          <span class="field-value ${isCode ? 'code' : ''}">${escHtml(displayVal)}</span>
+          ${hasCoords ? `
+            <button class="btn-highlight" onclick="highlightField('${fieldName}')" title="Find in PDF">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
+                <circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="3"/>
+              </svg>
+            </button>
+          ` : ''}
+        </div>
+      </div>
+    `;
+  };
+
+  const lineItemsRows = state.activeLineItems.map((li, index) => {
+    const hasCoords = li.bbox_image_px;
+    return `
+      <tr class="${hasCoords ? 'clickable' : ''}" ${hasCoords ? `onclick="highlightLineItem(${index})"` : ''} title="${hasCoords ? 'Click to highlight in PDF' : ''}">
+        <td class="code">${escHtml(li.item_code || '—')}</td>
+        <td>${escHtml(li.description || '—')}</td>
+        <td class="num">${li.quantity != null ? li.quantity : '—'}</td>
+        <td>${escHtml(li.unit_of_measurement || '—')}</td>
+        <td class="num">${li.unit_price != null ? li.unit_price.toFixed(2) : '—'}</td>
+        <td class="num">${li.amount != null ? li.amount.toFixed(2) : '—'}</td>
+      </tr>
+    `;
+  }).join('');
+
+  const html = `
+    <div class="dashboard-grid">
+      <!-- Section 1: General Info -->
+      <div class="dashboard-card">
+        <h3>Invoice Metadata</h3>
+        ${fieldHtml('invoice_number', 'Invoice Number', true)}
+        ${fieldHtml('invoice_date', 'Invoice Date')}
+        ${fieldHtml('due_date', 'Due Date')}
+        ${fieldHtml('po_number', 'PO Number', true)}
+        ${fieldHtml('payment_terms', 'Payment Terms')}
+        ${fieldHtml('currency', 'Currency')}
+        ${fieldHtml('description', 'Description')}
+      </div>
+
+      <!-- Section 2: Vendor Details -->
+      <div class="dashboard-card">
+        <h3>Vendor Details</h3>
+        ${fieldHtml('vendor_legal_entity', 'Legal Entity')}
+        ${fieldHtml('vendor_vat_id', 'VAT ID', true)}
+        ${fieldHtml('vendor_address', 'Address')}
+      </div>
+
+      <!-- Section 3: Customer Details -->
+      <div class="dashboard-card">
+        <h3>Customer Details</h3>
+        ${fieldHtml('customer_legal_entity', 'Legal Entity')}
+        ${fieldHtml('customer_vat_id', 'VAT ID', true)}
+        ${fieldHtml('customer_address', 'Address')}
+      </div>
+
+      <!-- Section 4: Bank Details -->
+      <div class="dashboard-card">
+        <h3>Vendor Bank Information</h3>
+        ${fieldHtml('vendor_bank_name', 'Bank Name')}
+        ${fieldHtml('vendor_bank_account_name', 'Account Name')}
+        ${fieldHtml('vendor_bank_account_number', 'Account Number', true)}
+        ${fieldHtml('vendor_bank_swift', 'SWIFT Code', true)}
+      </div>
+
+      <!-- Section 5: Financials -->
+      <div class="dashboard-card" style="grid-column: 1 / -1;">
+        <h3>Financial Summary</h3>
+        <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0 24px;">
+          ${fieldHtml('total_amount_before_vat_gst', 'Amount Before Tax')}
+          ${fieldHtml('vat_gst', 'Tax (VAT/GST)')}
+          ${fieldHtml('total_amount_after_vat_gst', 'Amount After Tax')}
+          ${fieldHtml('wht', 'WHT (Withholding Tax)')}
+          ${fieldHtml('net_amount_after_wht', 'Net Amount after WHT')}
+        </div>
+      </div>
+    </div>
+
+    <!-- Section 6: Line Items -->
+    <div class="line-items-section">
+      <div class="line-items-title">Line Items</div>
+      <div class="line-items-wrapper">
+        <table class="line-items-table">
+          <thead>
+            <tr>
+              <th style="width: 12%;">Code</th>
+              <th>Description</th>
+              <th class="num" style="width: 10%;">Quantity</th>
+              <th style="width: 8%;">UOM</th>
+              <th class="num" style="width: 12%;">Unit Price</th>
+              <th class="num" style="width: 12%;">Total Price</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${lineItemsRows || '<tr><td colspan="6" style="text-align:center;color:var(--text3);padding:20px;">No line items extracted</td></tr>'}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  $resultsArea.innerHTML = html;
+}
+
+function escHtml(str) {
+  if (!str) return '';
+  return str.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+}
+
+window.highlightField = async function(fieldName) {
+  const field = state.activeFieldsLookup[fieldName];
+  if (!field || !field.bbox_image_px) {
+    toast('No coordinates available for this field', true);
+    return;
+  }
+  const chunkForPage = state.activeDocChunks.find(c => c.page_number === field.page_number);
+  const pageImageWidth = chunkForPage ? chunkForPage.page_image_width_px : null;
+  const pageImageHeight = chunkForPage ? chunkForPage.page_image_height_px : null;
+
+  drawHighlight(field.bbox_image_px, pageImageWidth, pageImageHeight, field.page_number || 1);
+};
+
+window.highlightLineItem = async function(index) {
+  const li = state.activeLineItems[index];
+  if (!li || !li.bbox_image_px) {
+    toast('No coordinates available for this line item', true);
+    return;
+  }
+  const chunkForPage = state.activeDocChunks.find(c => c.page_number === li.page_number);
+  const pageImageWidth = chunkForPage ? chunkForPage.page_image_width_px : null;
+  const pageImageHeight = chunkForPage ? chunkForPage.page_image_height_px : null;
+
+  drawHighlight(li.bbox_image_px, pageImageWidth, pageImageHeight, li.page_number || 1);
+};
+
+// ─── PDF viewer ────────────────────────────────────────────────────────────────
+async function openPdfViewer(docId) {
+  const inv = state.invoices.find(i => i.document_id === docId);
+  $pdfDocTitle.textContent = inv?.invoice_number || inv?.document_id || docId;
+  $pdfContainer.classList.add('open');
+
+  if (state.pdfDocId === docId && (state.pdfDoc || state.sourceImage)) {
+    await renderPdfPage(state.pdfPage);
+    return;
+  }
+
+  state.pdfDocId = docId;
+  state.pdfDoc = null;
+  state.sourceImage = null;
+  state.pdfPage = 1;
+  $pdfCanvas.getContext('2d').clearRect(0, 0, $pdfCanvas.width, $pdfCanvas.height);
+  $pdfPageInd.textContent = '…';
+
+  try {
+    const pdfUrl = `${API}/documents/${docId}/file`;
+    const source = inv?.source_file || '';
+    if (/\.(png|jpe?g|tiff?|bmp)$/i.test(source)) {
+      const image = new Image();
+      image.src = pdfUrl;
+      await image.decode();
+      state.sourceImage = image;
+      state.pdfTotalPages = 1;
+      await renderPdfPage(1);
+      return;
+    }
+    state.pdfDoc = await pdfjsLib.getDocument(pdfUrl).promise;
+    state.pdfTotalPages = state.pdfDoc.numPages;
+    await renderPdfPage(1);
+  } catch (e) {
+    toast(`Could not load PDF: ${e.message}`, true);
+  }
+}
+
+async function renderPdfPage(pageNum) {
+  if (state.sourceImage) {
+    const wrapper = $canvasWrapper;
+    const image = state.sourceImage;
+    const scale = (wrapper.clientWidth - 2) / image.naturalWidth;
+    const dpr = window.devicePixelRatio || 1;
+    const width = image.naturalWidth * scale;
+    const height = image.naturalHeight * scale;
+    $pdfCanvas.width = Math.round(width * dpr);
+    $pdfCanvas.height = Math.round(height * dpr);
+    $pdfCanvas.style.width = width + 'px';
+    $pdfCanvas.style.height = height + 'px';
+    $hlOverlay.width = $pdfCanvas.width;
+    $hlOverlay.height = $pdfCanvas.height;
+    $hlOverlay.style.width = width + 'px';
+    $hlOverlay.style.height = height + 'px';
+    const ctx = $pdfCanvas.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.drawImage(image, 0, 0, width, height);
+    state.pdfPage = 1;
+    $pdfPageInd.textContent = '1 / 1';
+    clearHighlight();
+    return;
+  }
+  if (!state.pdfDoc) return;
+  const page = await state.pdfDoc.getPage(pageNum);
+  const wrapper = $canvasWrapper;
+  const containerWidth = wrapper.clientWidth - 2;
+  const viewport = page.getViewport({ scale: 1 });
+  const scale = containerWidth / viewport.width;
+  const scaled = page.getViewport({ scale });
+
+  const dpr = window.devicePixelRatio || 1;
+  const dpiScale = scale * dpr;
+  const viewportHighDpi = page.getViewport({ scale: dpiScale });
+
+  $pdfCanvas.width  = viewportHighDpi.width;
+  $pdfCanvas.height = viewportHighDpi.height;
+  $pdfCanvas.style.width  = scaled.width + 'px';
+  $pdfCanvas.style.height = scaled.height + 'px';
+
+  $hlOverlay.width  = viewportHighDpi.width;
+  $hlOverlay.height = viewportHighDpi.height;
+  $hlOverlay.style.width  = scaled.width + 'px';
+  $hlOverlay.style.height = scaled.height + 'px';
+
+  const ctx = $pdfCanvas.getContext('2d');
+  await page.render({ canvasContext: ctx, viewport: viewportHighDpi }).promise;
+
+  state.pdfPage = pageNum;
+  $pdfPageInd.textContent = `${pageNum} / ${state.pdfTotalPages}`;
+  clearHighlight();
+}
+
+function clearHighlight() {
+  const ctx = $hlOverlay.getContext('2d');
+  ctx.clearRect(0, 0, $hlOverlay.width, $hlOverlay.height);
+  state.activeBbox = null;
+  state.activePageImageWidth = null;
+  state.activePageImageHeight = null;
+  state.activeTargetPage = null;
+}
+
+function drawHighlight(bbox, pageImageWidth, pageImageHeight, targetPage) {
+  state.activeBbox = bbox;
+  state.activePageImageWidth = pageImageWidth;
+  state.activePageImageHeight = pageImageHeight;
+  state.activeTargetPage = targetPage;
+
+  if (targetPage !== state.pdfPage) {
+    renderPdfPage(targetPage).then(() => drawHighlight(bbox, pageImageWidth, pageImageHeight, targetPage));
+    return;
+  }
+  const ctx = $hlOverlay.getContext('2d');
+  ctx.clearRect(0, 0, $hlOverlay.width, $hlOverlay.height);
+
+  const dpr = window.devicePixelRatio || 1;
+  ctx.save();
+  ctx.scale(dpr, dpr);
+
+  const layoutWidth = parseFloat($hlOverlay.style.width);
+  const layoutHeight = parseFloat($hlOverlay.style.height);
+
+  const imgW = pageImageWidth || layoutWidth;
+  const imgH = pageImageHeight || layoutHeight;
+
+  const scaleX = layoutWidth  / imgW;
+  const scaleY = layoutHeight / imgH;
+
+  const x0 = bbox.x0 * scaleX;
+  const y0 = bbox.y0 * scaleY;
+  const x1 = bbox.x1 * scaleX;
+  const y1 = bbox.y1 * scaleY;
+
+  ctx.shadowColor = 'rgba(108,143,255,.6)';
+  ctx.shadowBlur = 10;
+  ctx.strokeStyle = 'rgba(108,143,255,.9)';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x0, y0, x1 - x0, y1 - y0);
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = 'rgba(108,143,255,.2)';
+  ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+  ctx.restore();
+
+  const wrapper = $canvasWrapper;
+  if (wrapper) {
+    wrapper.scrollTo({ top: y0 - wrapper.clientHeight / 2 + (y1 - y0) / 2, behavior: 'smooth' });
+  }
+}
+
+function toggleFullscreen() {
+  $pdfContainer.classList.toggle('fullscreen');
+  setTimeout(() => {
+    renderPdfPage(state.pdfPage).then(() => {
+      if (state.activeBbox) {
+        drawHighlight(state.activeBbox, state.activePageImageWidth, state.activePageImageHeight, state.activeTargetPage);
+      }
+    });
+  }, 250);
+}
+
+// ─── Event Listeners ─────────────────────────────────────────────────────────
+$btnBack.addEventListener('click', () => {
+  $pdfContainer.classList.remove('open');
+  $pdfContainer.classList.remove('fullscreen');
+  clearHighlight();
+});
+
+$btnPrev.addEventListener('click', () => {
+  if (state.pdfPage > 1) renderPdfPage(state.pdfPage - 1);
+});
+$btnNext.addEventListener('click', () => {
+  if (state.pdfPage < state.pdfTotalPages) renderPdfPage(state.pdfPage + 1);
+});
+$btnFullscreen.addEventListener('click', (e) => {
+  e.stopPropagation();
+  toggleFullscreen();
+});
+$canvasWrapper.addEventListener('click', toggleFullscreen);
+
+$filterInput.addEventListener('input', applyFilter);
+
+// ─── Boot ─────────────────────────────────────────────────────────────────────
+loadInvoices();
+</script>
+</body>
+</html>
